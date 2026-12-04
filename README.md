@@ -11,6 +11,21 @@ uv run atlas
 Atlas writes its own lifecycle events, including worker startup, shutdown, and
 top-level failures, to `atlas.log`. It does not capture every vLLM engine log.
 
+## Dependencies
+
+Atlas targets vLLM **0.31.0**, pinned in `pyproject.toml` and `uv.lock`.
+Install the tested dependency set with `uv sync --locked`. The launcher uses
+the vLLM 0.31 server and parser modules under `vllm.entrypoints.launchers`;
+older vLLM versions are not supported by this launcher.
+
+Unset scheduler and cache settings defer to vLLM's defaults, which can change
+between releases. Review effective startup settings and benchmark results
+when upgrading. Explicit `False` values for chunked prefill, async scheduling,
+and prefix caching are passed through as `--no-` flags.
+The supplied Qwen configuration explicitly enables prefix caching, which
+vLLM 0.31 supports for this hybrid model. This changes the effective behavior
+from the earlier vLLM 0.27 configuration, where it was disabled by default.
+
 ## Configuring workers
 
 `config.py` exports a `WORKERS` list. Each `WorkerConfig` becomes one vLLM

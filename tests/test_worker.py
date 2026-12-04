@@ -140,10 +140,8 @@ def test_build_vllm_args_parses_into_vllms_engine_model_field() -> None:
     """
     pytest.importorskip("vllm")
 
-    from vllm.entrypoints.openai.api_server import (  # noqa: PLC0415
+    from vllm.entrypoints.launchers.cli_args import (  # noqa: PLC0415
         make_arg_parser,
-    )
-    from vllm.entrypoints.openai.cli_args import (  # noqa: PLC0415
         validate_parsed_serve_args,
     )
     from vllm.utils.argparse_utils import (  # noqa: PLC0415
