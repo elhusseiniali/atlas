@@ -5,7 +5,9 @@ else in the package.
 """
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import TextIO
 
 from loguru import logger
 
@@ -20,7 +22,9 @@ DEFAULT_LOG_FILE = Path("atlas.log")
 
 
 def configure_logging(
-    level: str = "INFO", log_file: str | Path | None = DEFAULT_LOG_FILE
+    level: str = "INFO",
+    log_file: str | Path | None = DEFAULT_LOG_FILE,
+    console: TextIO | Callable[[str], object] | None = None,
 ) -> None:
     """Configure the shared loguru sinks.
 
@@ -29,13 +33,29 @@ def configure_logging(
     level : str, optional
         Minimum log level to emit, by default "INFO".
     log_file : str | pathlib.Path, optional
-        Path to append logs to, in addition to stderr, by default
+        Path to append logs to, in addition to the console, by default
         `atlas.log` in the current working directory. Pass None to
         disable file logging.
+    console : typing.TextIO | collections.abc.Callable, optional
+        Console sink, by default None, meaning ``sys.stderr`` as looked
+        up at call time (so test harnesses that swap it are honoured).
+        Pass a callable such as
+        ``lambda message: tqdm.write(message, end="")`` to print log
+        lines without corrupting active tqdm progress bars.
+
+    Returns
+    -------
+    None
+        Replaces every existing loguru sink as a side effect.
     """
     logger.remove()
     logger.configure(extra={"worker": "main"})
-    logger.add(sys.stderr, format=_FORMAT, level=level, colorize=True)
+    logger.add(
+        sys.stderr if console is None else console,
+        format=_FORMAT,
+        level=level,
+        colorize=True,
+    )
     if log_file is not None:
         logger.add(log_file, format=_FORMAT, level=level, colorize=False)
 

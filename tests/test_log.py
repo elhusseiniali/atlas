@@ -45,3 +45,33 @@ def test_configure_logging_can_disable_file_sink(
     log.configure_logging(log_file=None)
 
     assert len(calls) == 1
+
+
+def test_configure_logging_accepts_a_custom_console_sink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Route console output through a caller-supplied sink."""
+    calls: list[tuple[object, dict[str, object]]] = []
+    monkeypatch.setattr(log.logger, "remove", lambda: None)
+    monkeypatch.setattr(log.logger, "configure", lambda **kwargs: None)
+    monkeypatch.setattr(
+        log.logger,
+        "add",
+        lambda destination, **kwargs: calls.append((destination, kwargs)),
+    )
+
+    def console(message: str) -> None:
+        del message
+
+    log.configure_logging(log_file=None, console=console)
+
+    assert calls == [
+        (
+            console,
+            {
+                "format": log._FORMAT,
+                "level": "INFO",
+                "colorize": True,
+            },
+        )
+    ]
