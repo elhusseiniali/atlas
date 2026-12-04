@@ -32,7 +32,7 @@ from the earlier vLLM 0.27 configuration, where it was disabled by default.
 server process.
 
 ```python
-from atlas.schema import APIConfig, GPUConfig, WorkerConfig
+from atlas.schema import APIConfig, CacheConfig, GPUConfig, WorkerConfig
 
 WORKERS = [
     WorkerConfig(
@@ -41,6 +41,7 @@ WORKERS = [
         gpu=GPUConfig(devices=[0, 1]),
         gpu_memory_utilization=0.9,
         max_model_len=32768,
+        cache=CacheConfig(enable_prefix_caching=True),
         api=APIConfig(
             reasoning_parser="qwen3",
             enable_auto_tool_choice=True,
