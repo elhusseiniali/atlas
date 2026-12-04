@@ -1,6 +1,7 @@
 """Tests for programmatic vLLM worker configuration and lifecycle."""
 
 import builtins
+import json
 
 import pytest
 from pydantic import ValidationError
@@ -11,12 +12,14 @@ from atlas.schema import (
     CacheConfig,
     GPUConfig,
     SchedulerConfig,
+    SpeculativeConfig,
     WorkerConfig,
 )
 from atlas.worker import Worker, build_vllm_args
 
 _TENSOR_PARALLEL_SIZE = 2
 _MAX_MODEL_LEN = 4096
+_SPECULATIVE_TOKENS = 5
 
 
 def test_build_vllm_args_uses_typed_serving_settings() -> None:
@@ -106,6 +109,58 @@ def test_unset_flags_defer_to_vllm() -> None:
         assert f"--no-{name}" not in args
 
 
+def test_speculative_config_is_sent_as_one_json_argument() -> None:
+    """Serialize speculative settings into vLLM's JSON flag."""
+    config = WorkerConfig(
+        model="example/model",
+        port=8000,
+        gpu=GPUConfig(devices=[0]),
+        speculative=SpeculativeConfig(
+            num_speculative_tokens=_SPECULATIVE_TOKENS
+        ),
+    )
+
+    args = build_vllm_args(config)
+
+    flag_index = args.index("--speculative-config")
+    assert json.loads(args[flag_index + 1]) == {
+        "method": "mtp",
+        "num_speculative_tokens": _SPECULATIVE_TOKENS,
+    }
+
+
+def test_speculative_decoding_is_off_unless_configured() -> None:
+    """Leave speculative decoding disabled when the field is unset."""
+    config = WorkerConfig(
+        model="example/model", port=8000, gpu=GPUConfig(devices=[0])
+    )
+
+    assert "--speculative-config" not in build_vllm_args(config)
+
+
+def test_attention_backend_is_passed_when_set() -> None:
+    """Forward an explicit attention backend to vLLM."""
+    config = WorkerConfig(
+        model="example/model",
+        port=8000,
+        gpu=GPUConfig(devices=[0]),
+        attention_backend="FLASHINFER",
+    )
+
+    args = build_vllm_args(config)
+
+    assert args[args.index("--attention-backend") + 1] == "FLASHINFER"
+
+
+def test_attention_backend_defers_to_vllm_when_unset() -> None:
+    """Let vLLM choose the backend unless one is configured."""
+    config = WorkerConfig(
+        model="example/model", port=8000, gpu=GPUConfig(devices=[0])
+    )
+
+    assert "--attention-backend" not in build_vllm_args(config)
+
+
 def test_auto_tool_choice_requires_a_tool_call_parser() -> None:
     """Reject the unusable combination while it is still a config error."""
     with pytest.raises(ValidationError, match="requires tool_call_parser"):
@@ -121,7 +176,10 @@ def test_auto_tool_choice_is_accepted_with_a_parser() -> None:
     assert config.tool_call_parser == "qwen3_coder"
 
 
-def test_build_vllm_args_parses_into_vllms_engine_model_field() -> None:
+@pytest.mark.parametrize("enabled", [None, True, False])
+def test_build_vllm_args_parses_into_vllms_engine_model_field(
+    enabled: bool | None,
+) -> None:
     """Check the built arguments against vLLM's own server parser.
 
     vLLM's server parser exposes the model twice: as the optional
@@ -154,6 +212,27 @@ def test_build_vllm_args_parses_into_vllms_engine_model_field() -> None:
         port=8000,
         gpu=GPUConfig(devices=[0, 1]),
         max_model_len=_MAX_MODEL_LEN,
+        attention_backend="FLASHINFER",
+        scheduler=SchedulerConfig(
+            max_num_seqs=6,
+            max_num_batched_tokens=8192,
+            max_num_scheduled_tokens=4096,
+            enable_chunked_prefill=enabled,
+            async_scheduling=enabled,
+            scheduling_policy="fcfs",
+            stream_interval=2,
+        ),
+        cache=CacheConfig(
+            enable_prefix_caching=enabled,
+            kv_cache_memory_bytes=1_000_000,
+            cache_dtype="auto",
+        ),
+        speculative=SpeculativeConfig(),
+        api=APIConfig(
+            reasoning_parser="qwen3",
+            enable_auto_tool_choice=True,
+            tool_call_parser="qwen3_coder",
+        ),
     )
 
     parser = make_arg_parser(FlexibleArgumentParser(description="test"))
@@ -165,6 +244,24 @@ def test_build_vllm_args_parses_into_vllms_engine_model_field() -> None:
     assert args.served_model_name == ["example"]
     assert args.tensor_parallel_size == _TENSOR_PARALLEL_SIZE
     assert args.max_model_len == _MAX_MODEL_LEN
+    assert args.attention_backend == "FLASHINFER"
+    assert args.max_num_seqs == 6  # noqa: PLR2004
+    assert args.max_num_batched_tokens == 8192  # noqa: PLR2004
+    assert args.max_num_scheduled_tokens == 4096  # noqa: PLR2004
+    assert args.enable_chunked_prefill is enabled
+    assert args.async_scheduling is enabled
+    assert args.enable_prefix_caching is enabled
+    assert args.scheduling_policy == "fcfs"
+    assert args.stream_interval == 2  # noqa: PLR2004
+    assert args.kv_cache_memory_bytes == 1_000_000  # noqa: PLR2004
+    assert args.kv_cache_dtype == "auto"
+    assert args.speculative_config == {
+        "method": "mtp",
+        "num_speculative_tokens": 3,
+    }
+    assert args.reasoning_parser == "qwen3"
+    assert args.enable_auto_tool_choice is True
+    assert args.tool_call_parser == "qwen3_coder"
 
 
 def test_serve_worker_logs_startup_failures(

@@ -60,6 +60,41 @@ The main settings are:
 - `max_model_len`: maximum context length. Omit it to use vLLM's default.
 - `scheduler`, `cache`, and `api`: typed vLLM scheduling, KV-cache,
   and OpenAI endpoint settings.
+- `speculative`: optional speculative decoding; disabled when omitted.
+- `attention_backend`: optional attention kernel backend (`"FLASH_ATTN"`,
+  `"FLASHINFER"`, or `"TRITON_ATTN"`). Omit it to let vLLM choose
+  (`FLASH_ATTN` on A40s with the default KV cache). The backend affects speed,
+  not what the model produces, apart from floating-point differences.
+
+### Speculative decoding
+
+Qwen3.8-27B ships a multi-token prediction (MTP) head in its checkpoint, which
+vLLM can use to draft several tokens per step and verify them in one pass:
+
+```python
+from atlas.schema import SpeculativeConfig
+
+WorkerConfig(
+    ...,
+    speculative=SpeculativeConfig(),  # method="mtp", num_speculative_tokens=3
+)
+```
+
+`mtp` is the only supported method; it needs a checkpoint with an MTP head,
+and vLLM rejects other models at startup. `num_speculative_tokens` defaults to
+`3`, following the vLLM recipe for this model; larger values are not
+automatically faster.
+
+vLLM's default rejection sampling keeps the model's output distribution
+unchanged, so this speeds up generation without changing what the model
+produces (apart from floating-point differences). It does not speed up prompt
+processing, and the MTP head uses some additional GPU memory, which reduces
+KV-cache capacity.
+
+Higher throughput alone does not prove the drafter is working. Compare the
+`vllm:spec_decode_num_accepted_tokens_total` and
+`vllm:spec_decode_num_draft_tokens_total` counters on the server's `/metrics`
+endpoint before and after some traffic.
 
 ### GPU assignment and preflight check
 

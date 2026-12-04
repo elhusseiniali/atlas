@@ -5,6 +5,8 @@ The root-level ``config.py`` that a user edits imports :class:`WorkerConfig`
 happens at construction time, before anything is launched.
 """
 
+from typing import Literal
+
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -78,6 +80,41 @@ class CacheConfig(BaseModel):
     enable_prefix_caching: bool | None = None
     kv_cache_memory_bytes: int | None = Field(default=None, gt=0)
     cache_dtype: str | None = None
+
+
+class SpeculativeConfig(BaseModel):
+    """vLLM speculative decoding settings for one worker.
+
+    Parameters
+    ----------
+    method : {"mtp"}, optional
+        Speculative decoding method, by default "mtp", which drafts
+        tokens with the multi-token prediction (MTP) head bundled in the
+        model checkpoint, so no separate draft model is loaded. It only
+        works for checkpoints that ship an MTP head, such as
+        Qwen3.8-27B; vLLM rejects other models at startup.
+    num_speculative_tokens : int, optional
+        Number of tokens drafted per decoding step, by default 3, which
+        is what the vLLM Qwen3.8-27B recipe uses. Must be positive.
+
+    Notes
+    -----
+    vLLM verifies drafted tokens with standard rejection sampling by
+    default, which leaves the target model's output distribution
+    unchanged: speculative decoding changes speed, not what the model
+    generates, apart from floating-point differences. A higher
+    `num_speculative_tokens` is not automatically faster; acceptance
+    drops for later draft positions, and each drafted token costs
+    verification work.
+
+    Confirm the drafter is effective by comparing the server's
+    ``vllm:spec_decode_num_accepted_tokens_total`` and
+    ``vllm:spec_decode_num_draft_tokens_total`` metrics; throughput
+    alone does not distinguish a working drafter from an ignored one.
+    """
+
+    method: Literal["mtp"] = "mtp"
+    num_speculative_tokens: int = Field(default=3, gt=0)
 
 
 class APIConfig(BaseModel):
@@ -180,6 +217,22 @@ class WorkerConfig(BaseModel):
         Fraction of GPU memory vLLM may reserve, by default 0.9.
     quantization : str, optional
         Quantization method passed to vLLM, by default None.
+    attention_backend : {"FLASH_ATTN", "FLASHINFER", "TRITON_ATTN"}, optional
+        Attention kernel backend passed to vLLM, by default None, meaning
+        vLLM picks one (FLASH_ATTN on Ampere with a BF16 KV cache). The
+        backend changes speed, not the model: outputs differ only by
+        floating-point noise. Some combinations change other behaviour,
+        e.g. FLASHINFER with speculative decoding falls back to
+        piecewise CUDA graphs.
+    scheduler : atlas.schema.SchedulerConfig, optional
+        vLLM scheduler settings, by default all deferring to vLLM.
+    cache : atlas.schema.CacheConfig, optional
+        vLLM KV-cache settings, by default all deferring to vLLM.
+    speculative : atlas.schema.SpeculativeConfig, optional
+        Speculative decoding settings, by default None, meaning
+        speculative decoding is disabled.
+    api : atlas.schema.APIConfig, optional
+        OpenAI-compatible endpoint settings, by default all unset.
     """
 
     model: str
@@ -191,8 +244,12 @@ class WorkerConfig(BaseModel):
     max_model_len: int | None = None
     gpu_memory_utilization: float = Field(default=0.9, gt=0.0, le=1.0)
     quantization: str | None = None
+    attention_backend: (
+        Literal["FLASH_ATTN", "FLASHINFER", "TRITON_ATTN"] | None
+    ) = None
     scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
     cache: CacheConfig = Field(default_factory=CacheConfig)
+    speculative: SpeculativeConfig | None = None
     api: APIConfig = Field(default_factory=APIConfig)
 
     @property

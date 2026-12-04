@@ -1,5 +1,6 @@
 """Launch and supervise spawned, programmatic vLLM server workers."""
 
+import json
 import multiprocessing
 import os
 
@@ -8,7 +9,21 @@ from atlas.schema import WorkerConfig
 
 
 def build_vllm_args(config: WorkerConfig) -> list[str]:
-    """Translate a worker schema into supported vLLM server arguments."""
+    """Translate a worker schema into supported vLLM server arguments.
+
+    Parameters
+    ----------
+    config : atlas.schema.WorkerConfig
+        Validated worker configuration.
+
+    Returns
+    -------
+    list[str]
+        Arguments accepted by vLLM's OpenAI-compatible server parser.
+        Unset optional settings are omitted so vLLM's defaults apply;
+        speculative settings are serialized as one JSON object for
+        ``--speculative-config``.
+    """
     args = [
         "--model",
         config.model,
@@ -28,6 +43,7 @@ def build_vllm_args(config: WorkerConfig) -> list[str]:
     optional = (
         ("--max-model-len", config.max_model_len),
         ("--quantization", config.quantization),
+        ("--attention-backend", config.attention_backend),
         ("--max-num-seqs", config.scheduler.max_num_seqs),
         ("--max-num-batched-tokens", config.scheduler.max_num_batched_tokens),
         (
@@ -44,6 +60,12 @@ def build_vllm_args(config: WorkerConfig) -> list[str]:
     for flag, value in optional:
         if value is not None:
             args += [flag, str(value)]
+    # vLLM takes speculative settings as a single JSON object.
+    if config.speculative is not None:
+        args += [
+            "--speculative-config",
+            json.dumps(config.speculative.model_dump(mode="json")),
+        ]
     # vLLM defaults these to "decide at runtime" and exposes a --no-
     # counterpart for each, so an explicit False has to be sent as
     # --no-<flag>. Emitting nothing would leave vLLM's default in force
