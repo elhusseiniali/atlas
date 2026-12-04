@@ -160,6 +160,39 @@ curl --fail-with-body --silent --show-error \
 
 A successful response contains `Atlas is working.` in its generated text.
 
+## Benchmarking
+
+`benchmark/benchmark.py` launches Atlas workers for one serving variant
+(for example `baseline`, `mtp`, or `mtp_flashinfer`) and records prompt
+processing and generation measurements across prompt lengths and
+concurrency levels. `benchmark/benchmark.ipynb` analyzes and plots the
+results. Install the extra analysis dependencies first:
+
+```bash
+uv sync --locked --group benchmark
+```
+
+Run the whole suite from the repository root. It starts in the background
+and prints the suite PID and log path:
+
+```bash
+./run_benchmark.sh
+tail -f benchmark-results/suite-<timestamp>.log
+```
+
+Or run a single variant:
+
+```bash
+uv run python benchmark/benchmark.py --variant baseline
+```
+
+The selected GPUs (`--gpu-pairs`, default `0-1,2-3,4-5`) and ports
+`8000`-`8002` must be free; the benchmark aborts rather than replace a
+running server. Results go to `benchmark-results/<run id>/`, which is not
+committed. Stop a run with `kill <pid>`, not `kill -9`, so its workers
+shut down cleanly and release the GPUs. Variants, output files, and
+caveats are documented in the module docstring of `benchmark/benchmark.py`.
+
 ## Troubleshooting
 
 ### Multiple CUDA versions installed

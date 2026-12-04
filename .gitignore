@@ -9,8 +9,12 @@ wheels/
 # Virtual environments
 .venv
 
-# Logs
+# Logs and runtime output
 *.log
+*.out
+
+# Benchmark output
+benchmark-results/
 
 # Caches
 .ruff_cache/
